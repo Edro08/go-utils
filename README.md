@@ -184,7 +184,7 @@ rawClaims, headers, err := jwt.ParseUnverified(signed)
 
 ```go
 import (
-    "github.com/edro08/go-utils/cipher/rsa"
+    "github.com/edro08/go-utils/crypto/rsa"
 )
 ```
 
@@ -204,7 +204,7 @@ plaintext, _  := rsa.Decrypt(privKey, ciphertext)
 
 ```go
 import (
-    "github.com/edro08/go-utils/cipher/aesgcm"
+    "github.com/edro08/go-utils/crypto/aesgcm"
 )
 ```
 
@@ -223,7 +223,7 @@ plaintext, _  := aesgcm.Decrypt(key, ciphertext)
 
 ```go
 import (
-    "github.com/edro08/go-utils/cipher/aescbc"
+    "github.com/edro08/go-utils/crypto/aescbc"
 )
 ```
 
@@ -235,6 +235,80 @@ iv  := []byte("16-byte-iv-here!")
 
 ciphertext, _ := aescbc.Encrypt(key, iv, []byte("mensaje secreto"))
 plaintext, _  := aescbc.Decrypt(key, iv, ciphertext)
+```
+
+### 🧊 Cifrado Poscuántico Híbrido HPKE (Recomendado)
+
+- Importar el paquete (estándar **RFC 9180**: `MLKEM768-X25519` + `HKDF-SHA256` + `AES-256-GCM`)
+
+```go
+import (
+    "github.com/edro08/go-utils/crypto/hpke"
+)
+```
+
+- Generar llaves, serializar en PEM y cifrar/descifrar con protección híbrida clásica (X25519) + poscuántica (ML-KEM-768)
+
+```go
+privKey, _ := hpke.GenerateKey()
+pubKey := privKey.PublicKey()
+
+// Opcional: guardar/cargar llaves en PEM
+privPEM, _ := hpke.EncodePrivateKeyToPEM(privKey)
+pubPEM, _  := hpke.EncodePublicKeyToPEM(pubKey)
+_, _ = hpke.ParsePrivateKeyFromPEM(privPEM)
+_, _ = hpke.ParsePublicKeyFromPEM(pubPEM)
+
+ciphertext, _ := hpke.Encrypt(pubKey, []byte("mensaje secreto híbrido")) // info opcional como 3er arg
+plaintext, _  := hpke.Decrypt(privKey, ciphertext)
+```
+
+- **Interoperabilidad:** sigue el estándar **HPKE RFC 9180** (modo Base, sin AAD, `enc || ciphertext`) con `MLKEM768-X25519` + `HKDF-SHA256` + `AES-256-GCM`.
+
+### 🧊 Encapsulamiento de Claves ML-KEM (FIPS 203)
+
+- Importar el paquete (**ML-KEM-768 / ML-KEM-1024** puro para negociar una llave compartida de 32 bytes)
+
+```go
+import (
+    "github.com/edro08/go-utils/crypto/aesgcm"
+    "github.com/edro08/go-utils/crypto/mlkem"
+)
+```
+
+- Encapsular y desencapsular la llave compartida (combinable manualmente con `aesgcm` u otro cifrado simétrico)
+
+```go
+privKey, _ := mlkem.GenerateKey768() // o mlkem.GenerateKey1024()
+pubKey := privKey.EncapsulationKey()
+
+// Emisor: encapsula una llave compartida de 32 bytes y cifra el mensaje con AES-256-GCM
+sharedKey, kemCT, _ := mlkem.Encapsulate768(pubKey)
+msgCT, _ := aesgcm.Encrypt(sharedKey, []byte("mensaje secreto poscuántico"))
+
+// Receptor: recupera la misma llave compartida y descifra
+recoveredKey, _ := mlkem.Decapsulate768(privKey, kemCT)
+plaintext, _ := aesgcm.Decrypt(recoveredKey, msgCT)
+```
+
+### 🧊 Hash y Derivación de Claves Argon2id
+
+- Importar el paquete (recomendado para contraseñas y derivación de claves simétricas)
+
+```go
+import (
+    "github.com/edro08/go-utils/crypto/argon2"
+)
+```
+
+- Hashear y verificar contraseñas en formato PHC (usa parámetros recomendados OWASP por defecto)
+
+```go
+encodedHash, _ := argon2.Hash("mi-password-seguro") // o argon2.Hash(pass, customParams)
+ok, _ := argon2.Verify("mi-password-seguro", encodedHash)
+
+// Opcional: derivar una llave simétrica de 32 bytes (ej. para aesgcm.Encrypt)
+key, _ := argon2.DeriveKey([]byte("mi-passphrase"), salt)
 ```
 
 ### 🧊 Cliente REST
